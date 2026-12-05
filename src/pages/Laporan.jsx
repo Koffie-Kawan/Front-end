@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useStore } from '../services/store';
 import { buildReport, METHODS, reportToCsv } from '../utils/report';
 import { endOfDay, fromInputDate, presetRange, startOfDay } from '../utils/dates';
-import { fmtDayMonth, fmtShortDate, fmtTime, itemsText, rupiah } from '../utils/format';
+import { fmtDayMonth, rupiah } from '../utils/format';
 import BarChart from '../components/BarChart';
 import Modal from '../components/Modal';
 import EmptyState from '../components/EmptyState';
@@ -14,10 +14,10 @@ const PRESETS = [
   ['bulan', 'Bulan ini'],
   ['semua', 'Semua data'],
 ];
-const PAGE = 15;
+const PAGE = 50;
 
 export default function Laporan() {
-  const { orders } = useStore();
+  const { orders, menu } = useStore();
   const navigate = useNavigate();
   const [preset, setPreset] = useState('semua');
   const [from, setFrom] = useState('');
@@ -35,6 +35,24 @@ export default function Laporan() {
   }, [preset, from, to]);
 
   const report = useMemo(() => buildReport(orders, range.from, range.to), [orders, range]);
+  const menuById = useMemo(() => new Map(menu.map((item) => [item.id, item])), [menu]);
+  const tableRows = useMemo(
+    () => {
+      const sorted = [...report.rows].sort((a, b) => {
+        if (Number.isInteger(a.no) && Number.isInteger(b.no)) return a.no - b.no;
+        if (Number.isInteger(a.no)) return -1;
+        if (Number.isInteger(b.no)) return 1;
+        return new Date(a.paidAt) - new Date(b.paidAt);
+      });
+      let nextNo = 1;
+      return sorted.flatMap((order) => order.items.map((item) => {
+        const no = Number.isInteger(order.no) && order.items.length === 1 ? order.no : nextNo;
+        nextNo += 1;
+        return { order, item, no };
+      }));
+    },
+    [report.rows],
+  );
   const pay = (m) => (report.total ? Math.round((report.byMethod[m] / report.total) * 100) : 0);
 
   const label = useMemo(() => {
@@ -61,7 +79,7 @@ export default function Laporan() {
   };
 
   const downloadCsv = () => {
-    const blob = new Blob([reportToCsv(report)], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([reportToCsv(report, menu)], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -150,7 +168,7 @@ export default function Laporan() {
               <p className="chart-foot">Paling ramai: <b style={{ color: 'var(--ink)' }}>{report.busiest.label}–{String(report.busiest.key + 2).padStart(2, '0')}.00</b> ({report.busiest.value} transaksi). Jam pada data awal adalah contoh.</p>
             </>
           ) : (
-            <div className="chart-empty">Belum ada data</div>
+            <div className="chart-empty">{report.count ? 'Data Excel hanya mencatat tanggal, bukan jam transaksi' : 'Belum ada data waktu transaksi'}</div>
           )}
         </div>
         <div className="card card-pad">
@@ -162,7 +180,7 @@ export default function Laporan() {
               </div>
               <div className="pay-legend">
                 {METHODS.map((m) => (
-                  <div key={m}><span className="sw" style={{ background: m === 'Tunai' ? 'var(--brand)' : m === 'QRIS' ? 'var(--accent)' : '#d8c3a8' }} />{m}<b>{pay(m)}% · {rupiah(report.byMethod[m])}</b></div>
+                  <div key={m}><span className="sw" style={{ background: m === 'Tunai' ? 'var(--brand)' : m === 'QRIS' ? 'var(--accent)' : '#c5c7cd' }} />{m}<b>{pay(m)}% · {rupiah(report.byMethod[m])}</b></div>
                 ))}
               </div>
             </>
@@ -179,29 +197,46 @@ export default function Laporan() {
         ) : (
           <div className="table-wrap" style={{ marginTop: 10 }}>
             <table className="table rtable">
-              <thead><tr><th>No. nota</th><th>Waktu</th><th>Item</th><th>Metode</th><th className="num">Total</th><th className="no-print">Aksi</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>No</th><th>Tanggal</th><th>ID Transaksi</th><th>ID Menu</th><th>Nama Menu</th><th>Kategori</th>
+                  <th>Jumlah</th><th>Harga Satuan (Rp)</th><th>Total(Rp)</th><th>Metode Pembayaran</th><th>Yang Melayani</th>
+                </tr>
+              </thead>
               <tbody>
-                {report.rows.slice(0, limit).map((o) => (
-                  <tr key={o.id}>
-                    <td data-label="No. nota" className="cell-main mono nowrap" style={{ fontSize: 13 }}>{o.code}</td>
-                    <td data-label="Waktu" className="nowrap">{fmtShortDate(o.paidAt)}, {fmtTime(o.paidAt)}</td>
-                    <td data-label="Item" className="items-cell">{itemsText(o.items)}</td>
-                    <td data-label="Metode">{o.paymentMethod}</td>
-                    <td data-label="Total" className="num"><b>{rupiah(o.total)}</b></td>
-                    <td className="cell-actions no-print"><button className="btn btn-sm" onClick={() => navigate(`/nota/${o.id}`)}>Lihat nota</button></td>
-                  </tr>
-                ))}
+                {tableRows.slice(0, limit).map(({ order, item, no }) => {
+                  const menuItem = menuById.get(item.menuId);
+                  const date = new Date(order.paidAt);
+                  const dateLabel = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+                  return (
+                    <tr key={`${order.id}-${item.menuId}`}>
+                      <td data-label="No">{no}</td>
+                      <td data-label="Tanggal" className="nowrap">{dateLabel}</td>
+                      <td data-label="ID Transaksi" className="cell-main mono nowrap">
+                        <button className="btn btn-ghost btn-sm mono" onClick={() => navigate(`/nota/${order.id}`)}>{order.code}</button>
+                      </td>
+                      <td data-label="ID Menu" className="mono">{item.menuCode || menuItem?.kode || '-'}</td>
+                      <td data-label="Nama Menu" className="items-cell">{item.name}</td>
+                      <td data-label="Kategori">{item.category || menuItem?.kategori || '-'}</td>
+                      <td data-label="Jumlah">{item.qty}</td>
+                      <td data-label="Harga Satuan (Rp)">{rupiah(item.price)}</td>
+                      <td data-label="Total(Rp)" className="num"><b>{rupiah(item.price * item.qty)}</b></td>
+                      <td data-label="Metode Pembayaran">{order.paymentMethod}</td>
+                      <td data-label="Yang Melayani">{order.cashier || '-'}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
-        {report.rows.length > limit && (
+        {tableRows.length > limit && (
           <div className="no-print" style={{ padding: 14, textAlign: 'center', borderTop: '1px solid var(--line)' }}>
-            <button className="btn btn-sm" onClick={() => setLimit((l) => l + PAGE)}>Tampilkan lebih banyak ({report.rows.length - limit})</button>
+            <button className="btn btn-sm" onClick={() => setLimit((l) => l + PAGE)}>Tampilkan lebih banyak ({tableRows.length - limit})</button>
           </div>
         )}
       </div>
-      <p className="note">Hanya transaksi yang sudah dibayar yang dihitung. Data awal diambil dari Excel UMKM (Sep–Okt 2026).</p>
+      <p className="note">Kolom dan data transaksi awal mengikuti sheet Data Transaksi. Hanya transaksi yang sudah dibayar yang dihitung.</p>
 
       {exportOpen && (
         <Modal title="Cetak / Unduh Laporan" onClose={() => setExportOpen(false)}>

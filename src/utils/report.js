@@ -36,12 +36,15 @@ export function buildReport(orders, from, to) {
 
   // Waktu ramai (per 2 jam)
   const hourCount = new Map();
-  inRange.forEach((o) => {
-    const b = Math.floor(new Date(o.paidAt).getHours() / 2) * 2;
-    hourCount.set(b, (hourCount.get(b) || 0) + 1);
-  });
+  const hasTimeForEveryOrder = inRange.length > 0 && inRange.every((o) => o.timeAvailable !== false);
+  if (hasTimeForEveryOrder) {
+    inRange.forEach((o) => {
+      const b = Math.floor(new Date(o.paidAt).getHours() / 2) * 2;
+      hourCount.set(b, (hourCount.get(b) || 0) + 1);
+    });
+  }
   const hours = [];
-  if (inRange.length) {
+  if (hasTimeForEveryOrder) {
     const keys = [...hourCount.keys()];
     const lo = Math.min(8, ...keys);
     const hi = Math.max(16, ...keys);
@@ -55,7 +58,7 @@ export function buildReport(orders, from, to) {
 function buildSeries(rows, start, end) {
   const days = Math.round((startOfDay(end) - startOfDay(start)) / 86400000) + 1;
 
-  if (days <= 1) {
+  if (days <= 1 && rows.every((o) => o.timeAvailable !== false)) {
     const map = new Map();
     rows.forEach((o) => {
       const h = new Date(o.paidAt).getHours();
@@ -95,24 +98,49 @@ function buildSeries(rows, start, end) {
   return { title: 'Pemasukan per minggu', data };
 }
 
-export function reportToCsv(report) {
+export function reportToCsv(report, menu = []) {
   const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
-  const lines = [['No. Nota', 'Tanggal', 'Waktu', 'Item', 'Metode', 'Total'].map(esc).join(',')];
-  report.rows.forEach((o) => {
-    const d = new Date(o.paidAt);
-    const p = (n) => String(n).padStart(2, '0');
-    lines.push(
-      [
-        o.code,
-        `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`,
-        `${p(d.getHours())}:${p(d.getMinutes())}`,
-        o.items.map((i) => `${i.qty} ${i.name}`).join('; '),
-        o.paymentMethod,
-        o.total,
-      ]
-        .map(esc)
-        .join(','),
-    );
+  const menuById = new Map(menu.map((item) => [item.id, item]));
+  const lines = [[
+    'No',
+    'Tanggal',
+    'ID Transaksi',
+    'ID Menu',
+    'Nama Menu',
+    'Kategori',
+    'Jumlah',
+    'Harga Satuan (Rp)',
+    'Total(Rp)',
+    'Metode Pembayaran',
+    'Yang Melayani',
+  ].map(esc).join(',')];
+  const orders = [...report.rows].sort((a, b) => {
+    if (Number.isInteger(a.no) && Number.isInteger(b.no)) return a.no - b.no;
+    if (Number.isInteger(a.no)) return -1;
+    if (Number.isInteger(b.no)) return 1;
+    return new Date(a.paidAt) - new Date(b.paidAt);
+  });
+  let no = 0;
+  orders.forEach((order) => {
+    const date = new Date(order.paidAt);
+    const dateLabel = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    order.items.forEach((item) => {
+      no += 1;
+      const menuItem = menuById.get(item.menuId);
+      lines.push([
+        no,
+        dateLabel,
+        order.code,
+        item.menuCode || menuItem?.kode || '',
+        item.name,
+        item.category || menuItem?.kategori || '',
+        item.qty,
+        item.price,
+        item.price * item.qty,
+        order.paymentMethod,
+        order.cashier || '',
+      ].map(esc).join(','));
+    });
   });
   return '﻿' + lines.join('\n');
 }

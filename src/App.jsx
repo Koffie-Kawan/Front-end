@@ -28,7 +28,6 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Navigate to={user ? '/kasir' : '/login'} replace />} />
       <Route path="/login" element={user ? <Navigate to="/kasir" replace /> : <Login />} />
-      <Route path="/chatbot" element={<Chatbot />} />
       <Route element={<RequireAuth />}>
         <Route path="/kasir" element={<Kasir />} />
         <Route path="/pesanan" element={<Pesanan />} />
@@ -37,6 +36,7 @@ export default function App() {
         <Route element={<RequireRole roles={['pemilik']} />}>
           <Route path="/laporan" element={<Laporan />} />
           <Route path="/menu" element={<KelolaMenu />} />
+          <Route path="/chatbot" element={<Chatbot />} />
         </Route>
       </Route>
       <Route path="*" element={<NotFound />} />

@@ -4,7 +4,8 @@ import { createBahanWithStock, stockIn, stockOut, updateBahan } from '../service
 import { useToast } from '../context/ToastContext';
 import Modal from '../components/Modal';
 import EmptyState from '../components/EmptyState';
-import { fmtDate, fmtShortDate, fmtTime } from '../utils/format';
+import { fmtDate, fmtShortDate, fmtTime, angka, rupiah } from '../utils/format';
+import { buildUsageSummary } from '../utils/usage';
 
 const statusOf = (b) => (b.stok <= 0 ? 'habis' : b.stok <= b.min ? 'menipis' : 'aman');
 const STATUS_LABEL = { aman: 'Aman', menipis: 'Menipis', habis: 'Habis' };
@@ -15,14 +16,16 @@ const wholeQty = (value) => {
 };
 
 export default function Stok() {
-  const { bahan, stockLogs } = useStore();
+  const { bahan, stockLogs, orders } = useStore();
   const toast = useToast();
   const [q, setQ] = useState('');
   const [stockFilter, setStockFilter] = useState('semua');
+  const [section, setSection] = useState('stok');
   const [modal, setModal] = useState(null); // {type:'masuk'|'keluar'|'ubah', bahan?}
 
   const low = bahan.filter((b) => statusOf(b) !== 'aman');
   const safe = bahan.length - low.length;
+  const usageRows = useMemo(() => buildUsageSummary(orders, bahan), [orders, bahan]);
   const rows = useMemo(
     () =>
       bahan
@@ -41,87 +44,140 @@ export default function Stok() {
         </div>
       </div>
 
-      <div className="stats stock-stats">
-        <button type="button" className="card stat stock-stat-button" aria-pressed={stockFilter === 'semua'} onClick={() => setStockFilter('semua')}>
-          <small>Semua bahan</small><b>{bahan.length}</b>
-        </button>
-        <button type="button" className={`card stat stock-stat-button ${low.length ? 'warn' : 'hl'}`} aria-pressed={stockFilter === 'menipis'} onClick={() => setStockFilter('menipis')}>
-          <small>Perlu restok</small><b>{low.length}</b>
-        </button>
-        <button type="button" className="card stat stock-stat-button stock-stat-safe" aria-pressed={stockFilter === 'aman'} onClick={() => setStockFilter('aman')}>
-          <small>Stok aman</small><b>{safe}</b>
-        </button>
+      <div className="chips" role="group" aria-label="Bagian stok" style={{ marginBottom: 16 }}>
+        <button className="chip" aria-pressed={section === 'stok'} onClick={() => setSection('stok')}>Stok Bahan</button>
+        <button className="chip" aria-pressed={section === 'riwayat'} onClick={() => setSection('riwayat')}>Riwayat Stok Terbaru</button>
+        <button className="chip" aria-pressed={section === 'pemakaian'} onClick={() => setSection('pemakaian')}>Rekap Pemakaian</button>
       </div>
 
-      <div className="menu-tools stock-toolbar">
-        <div className="input-icon" style={{ maxWidth: 340 }}>
-          <input className="input" placeholder="Cari nama atau kategori bahan..." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari nama atau kategori bahan" />
-        </div>
-        <div className="page-actions stock-actions">
-          <button className="btn btn-primary" onClick={() => setModal({ type: 'masuk' })}>Stok Masuk</button>
-          <button className="btn" onClick={() => setModal({ type: 'keluar' })}>Stok Keluar</button>
-        </div>
-      </div>
-
-      <div className="card stock-table-card">
-        {rows.length === 0 ? (
-          <EmptyState title="Bahan tidak ditemukan" />
-        ) : (
-          <div className="table-wrap">
-            <table className="table rtable stock-table">
-              <thead>
-                <tr><th>ID produk</th><th>Nama bahan</th><th>Kategori</th><th>Stok</th><th>Batas minimum</th><th>Expired</th><th>Status</th><th>Aksi</th></tr>
-              </thead>
-              <tbody>
-                {rows.map((b) => {
-                  const st = statusOf(b);
-                  const code = b.kode || `BHN-${String(bahan.findIndex((item) => item.id === b.id) + 1).padStart(3, '0')}`;
-                  return (
-                    <tr key={b.id}>
-                      <td data-label="ID produk" className="mono nowrap">{code}</td>
-                      <td data-label="Nama bahan" className="cell-main">{b.nama}</td>
-                      <td data-label="Kategori">{b.kategori}</td>
-                      <td data-label="Stok"><b>{wholeQty(b.stok)}</b> {b.satuan.toLowerCase()}</td>
-                      <td data-label="Batas minimum">{wholeQty(b.min)} {b.satuan.toLowerCase()}</td>
-                      <td data-label="Expired" className="nowrap">{b.expired ? fmtDate(b.expired) : '-'}</td>
-                      <td data-label="Status"><span className={`badge badge-${st}`}>{STATUS_LABEL[st]}</span></td>
-                      <td className="cell-actions"><button className="btn btn-sm" onClick={() => setModal({ type: 'ubah', bahan: b })}>Ubah</button></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      {section === 'stok' && (
+        <>
+          <div className="stats stock-stats">
+            <button type="button" className="card stat stock-stat-button" aria-pressed={stockFilter === 'semua'} onClick={() => setStockFilter('semua')}>
+              <small>Semua bahan</small><b>{bahan.length}</b>
+            </button>
+            <button type="button" className={`card stat stock-stat-button ${low.length ? 'warn' : 'hl'}`} aria-pressed={stockFilter === 'menipis'} onClick={() => setStockFilter('menipis')}>
+              <small>Perlu restok</small><b>{low.length}</b>
+            </button>
+            <button type="button" className="card stat stock-stat-button stock-stat-safe" aria-pressed={stockFilter === 'aman'} onClick={() => setStockFilter('aman')}>
+              <small>Stok aman</small><b>{safe}</b>
+            </button>
           </div>
-        )}
-      </div>
-      <p className="note">Stok awal dan batas minimum masih data contoh.</p>
 
-      <h2 className="stock-history-title">Riwayat stok terbaru</h2>
-      <div className="card">
-        {stockLogs.length === 0 ? (
-          <EmptyState title="Belum ada pergerakan stok">Pesanan yang dibayar dan stok masuk/keluar akan tercatat di sini.</EmptyState>
-        ) : (
-          <div className="table-wrap">
-            <table className="table rtable">
-              <thead><tr><th>Waktu</th><th>Bahan</th><th>Jenis</th><th>Jumlah</th><th>Catatan</th></tr></thead>
-              <tbody>
-                {stockLogs.slice(0, 10).map((l) => {
-                  const b = nameOf(l.bahanId);
-                  return (
-                    <tr key={l.id}>
-                      <td data-label="Waktu" className="nowrap">{fmtShortDate(l.at)}, {fmtTime(l.at)}</td>
-                      <td data-label="Bahan" className="cell-main">{b?.nama}</td>
-                      <td data-label="Jenis"><span className={`badge ${l.type === 'masuk' ? 'badge-aman' : l.type === 'keluar' ? 'badge-diproses' : 'badge-baru'}`}>{l.type === 'masuk' ? 'Masuk' : l.type === 'keluar' ? 'Keluar' : 'Koreksi'}</span></td>
-                      <td data-label="Jumlah">{l.type === 'masuk' ? '+' : l.type === 'keluar' ? '−' : ''}{wholeQty(l.qty)} {b?.satuan.toLowerCase()}</td>
-                      <td data-label="Catatan" className="muted">{l.note}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="menu-tools stock-toolbar">
+            <div className="input-icon" style={{ maxWidth: 340 }}>
+              <input className="input" placeholder="Cari nama atau kategori bahan..." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari nama atau kategori bahan" />
+            </div>
+            <div className="page-actions stock-actions">
+              <button className="btn btn-primary" onClick={() => setModal({ type: 'masuk' })}>Stok Masuk</button>
+              <button className="btn" onClick={() => setModal({ type: 'keluar' })}>Stok Keluar</button>
+            </div>
           </div>
-        )}
-      </div>
+
+          <div className="card stock-table-card">
+            {rows.length === 0 ? (
+              <EmptyState title="Bahan tidak ditemukan" />
+            ) : (
+              <div className="table-wrap">
+                <table className="table rtable stock-table">
+                  <thead>
+                    <tr><th>No</th><th>ID Bahan Baku</th><th>Nama Bahan Baku</th><th>Kategori</th><th>Satuan</th><th>Harga Beli(Rp)</th><th>Stok</th><th>Batas minimum</th><th>Expired</th><th>Status</th><th>Aksi</th></tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((b) => {
+                      const st = statusOf(b);
+                      const code = b.kode || `BHN-${String(bahan.findIndex((item) => item.id === b.id) + 1).padStart(3, '0')}`;
+                      return (
+                        <tr key={b.id}>
+                          <td data-label="No">{b.no || '-'}</td>
+                          <td data-label="ID Bahan Baku" className="mono nowrap">{code}</td>
+                          <td data-label="Nama Bahan Baku" className="cell-main">{b.nama}</td>
+                          <td data-label="Kategori">{b.kategori}</td>
+                          <td data-label="Satuan">{b.satuan}</td>
+                          <td data-label="Harga Beli(Rp)">{b.hargaBeli ? rupiah(b.hargaBeli) : '-'}</td>
+                          <td data-label="Stok"><b>{wholeQty(b.stok)}</b> {b.satuan.toLowerCase()}</td>
+                          <td data-label="Batas minimum">{wholeQty(b.min)} {b.satuan.toLowerCase()}</td>
+                          <td data-label="Expired" className="nowrap">{b.expired ? fmtDate(b.expired) : '-'}</td>
+                          <td data-label="Status"><span className={`badge badge-${st}`}>{STATUS_LABEL[st]}</span></td>
+                          <td className="cell-actions"><button className="btn btn-sm" onClick={() => setModal({ type: 'ubah', bahan: b })}>Ubah</button></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <p className="note">Kolom master bahan mengikuti sheet Data Bahan Baku. Stok, batas minimum, dan expired adalah data operasional aplikasi; stok awal masih contoh.</p>
+        </>
+      )}
+
+      {section === 'riwayat' && (
+        <>
+          <h2 className="stock-history-title">Riwayat Stok Terbaru</h2>
+          <div className="card">
+            {stockLogs.length === 0 ? (
+              <EmptyState title="Belum ada pergerakan stok">Pesanan yang dibayar dan stok masuk/keluar akan tercatat di sini.</EmptyState>
+            ) : (
+              <div className="table-wrap">
+                <table className="table rtable">
+                  <thead><tr><th>Waktu</th><th>Bahan</th><th>Jenis</th><th>Jumlah</th><th>Catatan</th></tr></thead>
+                  <tbody>
+                    {stockLogs.slice(0, 10).map((l) => {
+                      const b = nameOf(l.bahanId);
+                      return (
+                        <tr key={l.id}>
+                          <td data-label="Waktu" className="nowrap">{fmtShortDate(l.at)}, {fmtTime(l.at)}</td>
+                          <td data-label="Bahan" className="cell-main">{b?.nama}</td>
+                          <td data-label="Jenis"><span className={`badge ${l.type === 'masuk' ? 'badge-aman' : l.type === 'keluar' ? 'badge-diproses' : 'badge-baru'}`}>{l.type === 'masuk' ? 'Masuk' : l.type === 'keluar' ? 'Keluar' : 'Koreksi'}</span></td>
+                          <td data-label="Jumlah">{l.type === 'masuk' ? '+' : l.type === 'keluar' ? '−' : ''}{wholeQty(l.qty)} {b?.satuan.toLowerCase()}</td>
+                          <td data-label="Catatan" className="muted">{l.note}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {section === 'pemakaian' && (
+        <>
+          <h2 className="stock-history-title">Rekap Pemakaian</h2>
+          <p className="muted" style={{ marginBottom: 12 }}>Perhitungan berdasarkan transaksi lunas dan takaran pada Data Resep.</p>
+          <div className="card">
+            {usageRows.length === 0 ? (
+              <EmptyState title="Belum ada pemakaian bahan">Transaksi yang sudah dibayar akan dihitung di sini.</EmptyState>
+            ) : (
+              <div className="table-wrap">
+                <table className="table rtable">
+                  <thead>
+                    <tr><th>No</th><th>ID Bahan Baku</th><th>Nama Bahan Baku</th><th>Satuan Resep</th><th>Pemakaian</th><th>Satuan</th><th>Isi per Satuan</th><th>Harga Beli(Rp)</th><th>Pemakaian (Satuan Beli)</th><th>Estimasi Biaya(Rp)</th></tr>
+                  </thead>
+                  <tbody>
+                    {usageRows.map((row) => (
+                      <tr key={row.kode}>
+                        <td data-label="No">{row.no}</td>
+                        <td data-label="ID Bahan Baku" className="mono nowrap">{row.kode}</td>
+                        <td data-label="Nama Bahan Baku" className="cell-main">{row.nama}</td>
+                        <td data-label="Satuan Resep">{row.satuanResep}</td>
+                        <td data-label="Pemakaian">{angka(row.pemakaian)}</td>
+                        <td data-label="Satuan">{row.satuan}</td>
+                        <td data-label="Isi per Satuan">{angka(row.isiPerSatuan)}</td>
+                        <td data-label="Harga Beli(Rp)">{rupiah(row.hargaBeli)}</td>
+                        <td data-label="Pemakaian (Satuan Beli)">{angka(row.pemakaianSatuanBeli)}</td>
+                        <td data-label="Estimasi Biaya(Rp)">{rupiah(row.estimasiBiaya)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
 
       {modal && <StockModal modal={modal} bahan={bahan} onClose={() => setModal(null)} toast={toast} />}
     </>
@@ -133,7 +189,7 @@ function StockModal({ modal, bahan, onClose, toast }) {
   const [bahanId, setBahanId] = useState(modal.bahan?.id || '');
   const [qty, setQty] = useState('');
   const [note, setNote] = useState('');
-  const [newBahan, setNewBahan] = useState({ nama: '', kategori: '', satuan: '', min: '0', expired: '' });
+  const [newBahan, setNewBahan] = useState({ nama: '', kategori: '', satuan: '', satuanResep: '', isiPerSatuan: '', hargaBeli: '', min: '0', expired: '' });
   const [stok, setStok] = useState(modal.bahan ? String(modal.bahan.stok) : '');
   const [min, setMin] = useState(modal.bahan ? String(modal.bahan.min) : '');
   const [expired, setExpired] = useState(modal.bahan?.expired || '');
@@ -196,8 +252,20 @@ function StockModal({ modal, bahan, onClose, toast }) {
                   <input id="kategori-bahan" className="input" value={newBahan.kategori} onChange={(e) => setNewBahan((v) => ({ ...v, kategori: e.target.value }))} placeholder="Contoh: Produk susu" />
                 </div>
                 <div className="field">
-                  <label className="label" htmlFor="satuan-bahan">Satuan</label>
+                  <label className="label" htmlFor="satuan-bahan">Satuan pembelian</label>
                   <input id="satuan-bahan" className="input" value={newBahan.satuan} onChange={(e) => setNewBahan((v) => ({ ...v, satuan: e.target.value }))} placeholder="Contoh: Kotak, kg, botol" />
+                </div>
+                <div className="field">
+                  <label className="label" htmlFor="satuan-resep-bahan">Satuan resep</label>
+                  <input id="satuan-resep-bahan" className="input" value={newBahan.satuanResep} onChange={(e) => setNewBahan((v) => ({ ...v, satuanResep: e.target.value }))} placeholder="Contoh: ml, gr, pcs" />
+                </div>
+                <div className="field">
+                  <label className="label" htmlFor="isi-per-satuan-bahan">Isi per satuan</label>
+                  <input id="isi-per-satuan-bahan" className="input" inputMode="decimal" value={newBahan.isiPerSatuan} onChange={(e) => setNewBahan((v) => ({ ...v, isiPerSatuan: e.target.value }))} placeholder="Contoh: 1000" />
+                </div>
+                <div className="field">
+                  <label className="label" htmlFor="harga-beli-bahan">Harga beli (Rp)</label>
+                  <input id="harga-beli-bahan" className="input" inputMode="numeric" value={newBahan.hargaBeli} onChange={(e) => setNewBahan((v) => ({ ...v, hargaBeli: e.target.value }))} placeholder="Contoh: 18000" />
                 </div>
                 <div className="field">
                   <label className="label" htmlFor="expired-bahan">Tanggal expired (opsional)</label>

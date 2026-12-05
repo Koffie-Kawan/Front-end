@@ -18,7 +18,6 @@ let state = {
   seq: 0,
   synced: false,
 };
-
 const emit = () => listeners.forEach((l) => l());
 
 export const getState = () => state;

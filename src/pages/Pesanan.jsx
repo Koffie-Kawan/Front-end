@@ -19,7 +19,6 @@ const FILTERS = [
   ['baru', 'Baru'],
   ['diproses', 'Diproses'],
   ['selesai', 'Selesai'],
-  ['perlu_manual', 'Perlu input manual'],
 ];
 const PAGE = 20;
 
@@ -33,11 +32,6 @@ export default function Pesanan() {
   const [paying, setPaying] = useState(null);
 
   const sorted = useMemo(() => [...orders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)), [orders]);
-  const counts = useMemo(() => {
-    const c = { semua: orders.length };
-    orders.forEach((o) => (c[o.status] = (c[o.status] || 0) + 1));
-    return c;
-  }, [orders]);
   const rows = sorted.filter((o) => filter === 'semua' || o.status === filter);
   const shown = rows.slice(0, limit);
 
@@ -53,7 +47,7 @@ export default function Pesanan() {
       <div className="page-head">
         <div>
           <h1>Pesanan</h1>
-          <p>Pesanan dari kasir dan chatbot masuk ke daftar ini. Ubah statusnya sampai selesai.</p>
+          <p>Pantau dan perbarui status pesanan yang masuk sampai selesai.</p>
         </div>
       </div>
 
@@ -61,7 +55,6 @@ export default function Pesanan() {
         {FILTERS.map(([k, label]) => (
           <button key={k} className="chip" aria-pressed={filter === k} onClick={() => { setFilter(k); setLimit(PAGE); }}>
             {label}
-            {k === 'perlu_manual' && counts.perlu_manual > 0 && <span className="count">{counts.perlu_manual}</span>}
           </button>
         ))}
       </div>
@@ -82,7 +75,7 @@ export default function Pesanan() {
                     <tr key={o.id}>
                       <td data-label="No." className="cell-main mono nowrap" style={{ fontSize: 13 }}>{o.code}</td>
                       <td data-label="Waktu" className="nowrap">{fmtShortDate(o.createdAt)}, {fmtTime(o.createdAt)}</td>
-                      <td data-label="Sumber"><span className="badge badge-src">{o.source}</span></td>
+                      <td data-label="Sumber"><span className="badge badge-src">{o.source === 'Chatbot' ? 'Pemilik' : o.source}</span></td>
                       <td data-label="Item" className="items-cell">
                         {o.items.length ? (
                           <>
@@ -119,7 +112,7 @@ export default function Pesanan() {
           </div>
         )}
       </div>
-      <p className="note">Pesanan chatbot masuk sebagai “Baru”. Stok berkurang otomatis saat pembayaran dicatat.</p>
+      <p className="note">Stok berkurang otomatis saat pembayaran dicatat.</p>
 
       {paying && <PayModal order={paying} onClose={() => setPaying(null)} onPay={(d) => doPay(paying, d)} />}
     </>

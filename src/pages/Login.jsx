@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -24,7 +24,7 @@ export default function Login() {
     try {
       const u = await login(username, password);
       const from = loc.state?.from;
-      const allowed = u.role === 'pemilik' || !['/laporan', '/menu'].includes(from);
+      const allowed = u.role === 'pemilik' || !['/laporan', '/menu', '/chatbot'].includes(from);
       navigate(from && allowed ? from : '/kasir', { replace: true });
     } catch (err) {
       setError(err.message);
@@ -62,9 +62,6 @@ export default function Login() {
         {error && <div className="form-error" role="alert">{error}</div>}
 
         <button className="btn btn-primary btn-lg btn-block" disabled={busy}>Masuk</button>
-        <p className="login-foot">
-          Pelanggan? <Link to="/chatbot">Pesan lewat chat →</Link>
-        </p>
       </form>
     </div>
   );

@@ -9,7 +9,7 @@ import MenuThumb from '../components/MenuThumb';
 import EmptyState from '../components/EmptyState';
 import { digitsOnly, rupiah } from '../utils/format';
 
-const CATS = ['Semua', 'Kopi', 'Non-Kopi', 'Add-on'];
+const CATS = ['Semua', 'Minuman', 'Add-on'];
 
 export default function Kasir() {
   const { menu, orders } = useStore();

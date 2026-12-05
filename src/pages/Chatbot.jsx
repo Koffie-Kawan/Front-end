@@ -1,189 +1,150 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { X } from 'lucide-react';
 import { useStore } from '../services/store';
-import { createChatbotOrder, createUnrecognizedChatOrder, PAYMENT_METHODS } from '../services/api';
-import { parseOrder, norm } from '../utils/chatParser';
+import { buildReport } from '../utils/report';
 import { rupiah } from '../utils/format';
 
 let uid = 0;
 const nid = () => ++uid;
-const GREET = /^(halo|hai|hi|hello|pagi|siang|sore|malam|permisi|assalamualaikum|p)\b/;
+const GREET = /^(halo|hai|hi|hello|pagi|siang|sore|malam|permisi)\b/;
+const QUICK_QUESTIONS = ['Omzet bulan ini', 'Menu terlaris bulan ini', 'Minta rekomendasi'];
 
-export default function Chatbot() {
-  const { menu } = useStore();
+function monthReports(orders, now) {
+  const currentStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const previousStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const previousLastDay = new Date(now.getFullYear(), now.getMonth(), 0).getDate();
+  const previousTo = new Date(
+    previousStart.getFullYear(),
+    previousStart.getMonth(),
+    Math.min(now.getDate(), previousLastDay),
+    now.getHours(),
+    now.getMinutes(),
+    now.getSeconds(),
+    now.getMilliseconds(),
+  );
+  return {
+    current: buildReport(orders, currentStart, now),
+    previous: buildReport(orders, previousStart, previousTo),
+    currentLabel: new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(now),
+    previousLabel: new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(previousStart),
+  };
+}
+
+function answerQuestion(text, orders, bahan, now = new Date()) {
+  const query = text.toLowerCase().trim();
+  const { current, previous, currentLabel, previousLabel } = monthReports(orders, now);
+  const lowStock = bahan.filter((item) => item.stok <= item.min);
+
+  if (GREET.test(query)) {
+    return 'Halo! Saya bisa bantu cek omzet bulan ini, menu terlaris, kondisi stok, dan insight operasional.';
+  }
+
+  if (/\bstok\b|\bbahan\b/.test(query)) {
+    if (!lowStock.length) return 'Stok semua bahan masih di atas batas minimum.';
+    return `Ada ${lowStock.length} bahan yang perlu diperhatikan:\n${lowStock
+      .map((item) => `• ${item.nama}: ${item.stok} ${item.satuan} (batas minimum ${item.min} ${item.satuan})`)
+      .join('\n')}\n\nPertimbangkan untuk menjadwalkan pengadaan bahan tersebut.`;
+  }
+
+  if (/terlaris|paling laku|menu favorit|menu apa/.test(query)) {
+    if (!current.top.length) return `Belum ada transaksi lunas pada ${currentLabel}, jadi menu terlaris belum bisa ditentukan.`;
+    return `Menu terlaris ${currentLabel} berdasarkan jumlah item terjual:\n${current.top
+      .slice(0, 3)
+      .map((item, index) => `${index + 1}. ${item.name} — ${item.qty} terjual`)
+      .join('\n')}\n\nData hanya menghitung transaksi yang sudah dibayar.`;
+  }
+
+  if (/insight|rekomendasi|saran|performa|strategi/.test(query)) {
+    if (!current.count) return `Belum ada transaksi lunas pada ${currentLabel}. Setelah ada transaksi, saya bisa membandingkan omzet dan menu terlaris.`;
+    const lines = [
+      `Omzet ${currentLabel} sampai hari ini: ${rupiah(current.total)} dari ${current.count} transaksi.`,
+    ];
+    if (previous.total > 0) {
+      const change = Math.round(((current.total - previous.total) / previous.total) * 100);
+      lines.push(`Dibanding periode yang sama pada ${previousLabel}, omzet ${change >= 0 ? 'naik' : 'turun'} ${Math.abs(change)}% (${rupiah(previous.total)}).`);
+    } else {
+      lines.push(`Belum ada data omzet pada periode pembanding ${previousLabel}.`);
+    }
+    if (current.top.length) lines.push(`Menu terlaris saat ini ${current.top[0].name} (${current.top[0].qty} terjual); jaga ketersediaan bahan dan stok menu ini.`);
+    if (lowStock.length) lines.push(`Periksa stok ${lowStock.map((item) => item.nama).join(', ')} karena sudah mencapai batas minimum.`);
+    else lines.push('Stok bahan masih di atas batas minimum.');
+    return lines.join('\n\n');
+  }
+
+  if (/omzet|pendapatan|pemasukan|revenue|bulan ini|bulan berjalan|keuangan/.test(query)) {
+    const lines = [`Omzet ${currentLabel} sampai hari ini adalah ${rupiah(current.total)} dari ${current.count} transaksi lunas.`];
+    if (previous.total > 0) {
+      const change = Math.round(((current.total - previous.total) / previous.total) * 100);
+      lines.push(`Pada periode yang sama ${previousLabel}, omzet ${rupiah(previous.total)}; bulan ini ${change >= 0 ? 'naik' : 'turun'} ${Math.abs(change)}%.`);
+    } else {
+      lines.push(`Belum ada data transaksi lunas pada periode pembanding ${previousLabel}.`);
+    }
+    return lines.join('\n\n');
+  }
+
+  return 'Saya bisa bantu analisis data operasional. Coba tanyakan “omzet bulan ini berapa?”, “menu terlaris apa?”, “stok apa yang menipis?”, atau minta “insight dan rekomendasi”.';
+}
+
+export default function Chatbot({ embedded = false, onClose }) {
+  const { orders, bahan } = useStore();
   const [msgs, setMsgs] = useState(() => [
-    { id: nid(), kind: 'bot', text: 'Halo! Mau pesan apa hari ini?' },
-    { id: nid(), kind: 'bot', text: 'Tulis pesananmu seperti ngobrol biasa, mis. “kopi susu jawa 2 sama yakult 1”. Ketik “menu” untuk lihat daftar menu.' },
+    { id: nid(), kind: 'bot', text: 'Halo, Pemilik! Saya asisten internal Koffie Kawan.' },
+    { id: nid(), kind: 'bot', text: 'Tanyakan omzet bulan ini, menu terlaris, kondisi stok, atau minta rekomendasi dari data operasional.' },
   ]);
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
   const endRef = useRef(null);
-  const busy = useRef(false);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [msgs, typing]);
 
-  const push = (m) => setMsgs((l) => [...l, { id: nid(), ...m }]);
-  const patch = (id, p) => setMsgs((l) => l.map((m) => (m.id === id ? { ...m, ...p } : m)));
-  const reply = (fn, delay = 500) => {
+  const send = (text) => {
+    const value = String(text).trim();
+    if (!value || typing) return;
+    setMsgs((items) => [...items, { id: nid(), kind: 'user', text: value }]);
+    setInput('');
     setTyping(true);
     setTimeout(() => {
+      setMsgs((items) => [...items, { id: nid(), kind: 'bot', text: answerQuestion(value, orders, bahan) }]);
       setTyping(false);
-      fn();
-    }, delay);
-  };
-
-  const menuText = () => {
-    const by = {};
-    menu.filter((m) => m.aktif).forEach((m) => (by[m.kategori] = [...(by[m.kategori] || []), m]));
-    return Object.entries(by)
-      .map(([k, list]) => `${k}\n${list.map((m) => `• ${m.nama} — ${rupiah(m.harga)}`).join('\n')}`)
-      .join('\n\n');
-  };
-
-  const handle = (text) => {
-    const t = norm(text);
-    if (['menu', 'daftar menu', 'lihat menu', 'list menu'].includes(t)) return reply(() => push({ kind: 'bot', text: menuText() }), 350);
-    if (['batal', 'cancel'].includes(t)) return reply(() => push({ kind: 'bot', text: 'Oke, dibatalkan. Mau pesan apa lagi?' }), 300);
-
-    const r = parseOrder(text, menu);
-    if (r.items.length) {
-      return reply(() =>
-        push({
-          kind: 'confirm',
-          items: r.items,
-          total: r.items.reduce((a, i) => a + i.price * i.qty, 0),
-          note: r.unknown.length || r.ambiguous.length ? `Bagian “${[...r.unknown, ...r.ambiguous.map((a) => a.text)].join(', ')}” belum kukenali, ya. Cek lagi sebelum pesan.` : '',
-          payment: null,
-          state: 'pending',
-          error: '',
-        }),
-      );
-    }
-    if (r.ambiguous.length) {
-      const a = r.ambiguous[0];
-      const qty = (norm(text).match(/\d+/) || ['1'])[0];
-      return reply(() => push({ kind: 'clarify', text: `“${a.text}” ada beberapa pilihan. Yang mana?`, options: a.options.slice(0, 6), qty }));
-    }
-    if (GREET.test(t) && !r.unknown.length) return reply(() => push({ kind: 'bot', text: 'Halo juga! Mau pesan apa? Ketik “menu” untuk lihat daftar menu.' }), 350);
-    return reply(() => push({ kind: 'fallback', raw: text, state: 'pending' }));
-  };
-
-  const send = (text) => {
-    const v = String(text).trim();
-    if (!v || busy.current) return;
-    push({ kind: 'user', text: v });
-    setInput('');
-    handle(v);
-  };
-
-  const confirm = async (m) => {
-    if (!m.payment) return patch(m.id, { error: 'Pilih cara bayar dulu ya.' });
-    try {
-      const o = await createChatbotOrder({ items: m.items, paymentMethod: m.payment });
-      patch(m.id, { state: 'done', error: '' });
-      push({ kind: 'done', code: o.code, total: o.total, payment: m.payment });
-    } catch (e) {
-      patch(m.id, { error: e.message });
-    }
-  };
-  const toManual = async (m) => {
-    const o = await createUnrecognizedChatOrder(m.raw);
-    patch(m.id, { state: 'done' });
-    push({ kind: 'bot', text: `Oke, pesananmu sudah diteruskan ke kasir (${o.code}). Kasir akan mencatatnya secara manual.` });
+    }, 350);
   };
 
   return (
-    <div className="chat-page">
-      <div className="chat-shell">
+    <div className={`chat-page${embedded ? ' chat-page-embedded' : ''}`}>
+      <div className={`chat-shell${embedded ? ' chat-shell-embedded' : ''}`}>
         <header className="chat-head">
           <img src="/logo.jpg" alt="" />
           <div>
-            <b>Koffie Kawan</b>
-            <small>Pesan lewat chat, nanti diteruskan ke kasir</small>
+            <b>Chat Koffie Kawan</b>
+            <small>Tanya omzet, menu terlaris, dan kondisi stok</small>
           </div>
-          <Link to="/login" className="btn btn-ghost btn-sm back">Staf</Link>
+          {embedded && <button className="btn btn-ghost btn-sm chat-close" onClick={onClose} aria-label="Tutup chat"><X size={20} /></button>}
         </header>
 
         <div className="chat-body" role="log" aria-live="polite">
-          {msgs.map((m) => {
-            if (m.kind === 'bot' || m.kind === 'user') return <div key={m.id} className={`msg ${m.kind}`}>{m.text}</div>;
-            if (m.kind === 'clarify')
-              return (
-                <div key={m.id} className="bubble-card">
-                  <span>{m.text}</span>
-                  <div className="chips">
-                    {m.options.map((o) => (
-                      <button key={o.id} className="chip" onClick={() => send(`${m.qty} ${o.nama}`)}>{o.nama}</button>
-                    ))}
-                  </div>
-                </div>
-              );
-            if (m.kind === 'confirm')
-              return (
-                <div key={m.id} className="bubble-card">
-                  <span>Pesanan kamu sudah benar?</span>
-                  <hr />
-                  {m.items.map((i) => (
-                    <div className="ln" key={i.menuId}><span>{i.qty} x {i.name}</span><span>{rupiah(i.price * i.qty)}</span></div>
-                  ))}
-                  <div className="ln tot"><span>Total</span><span>{rupiah(m.total)}</span></div>
-                  <hr />
-                  {m.note && <div className="manual-banner">{m.note}</div>}
-                  {m.state === 'pending' ? (
-                    <>
-                      <span className="ask">Bayar pakai apa?</span>
-                      <div className="seg">
-                        {PAYMENT_METHODS.map((p) => (
-                          <button key={p} aria-pressed={m.payment === p} onClick={() => patch(m.id, { payment: p, error: '' })}>{p}</button>
-                        ))}
-                      </div>
-                      {m.error && <div className="form-error" role="alert">{m.error}</div>}
-                      <div className="seg">
-                        <button className="btn btn-primary" style={{ background: 'var(--brand)', color: '#fff' }} onClick={() => confirm(m)}>Ya, pesan</button>
-                        <button onClick={() => { patch(m.id, { state: 'changed' }); reply(() => push({ kind: 'bot', text: 'Oke, silakan tulis ulang pesananmu.' }), 300); }}>Ubah</button>
-                      </div>
-                    </>
-                  ) : (
-                    <span className="ask">{m.state === 'done' ? `Pesanan dibuat · bayar ${m.payment}` : 'Pesanan diubah'}</span>
-                  )}
-                </div>
-              );
-            if (m.kind === 'fallback')
-              return (
-                <div key={m.id} className="bubble-card dashed">
-                  <span>Maaf, aku belum paham pesananmu. Mau pesan langsung ke kasir?</span>
-                  {m.state === 'pending' ? (
-                    <button className="btn btn-block" style={{ borderColor: 'var(--brand)' }} onClick={() => toManual(m)}>Pesan manual ke kasir</button>
-                  ) : (
-                    <span className="ask">Pesanan diteruskan ke kasir</span>
-                  )}
-                </div>
-              );
-            if (m.kind === 'done')
-              return (
-                <div key={m.id} className="bubble-card done">
-                  <b>Pesanan terkirim ke kasir</b>
-                  <div className="ln"><span>No. pesanan</span><span className="mono" style={{ fontSize: 13 }}>{m.code}</span></div>
-                  <div className="ln"><span>Total</span><b>{rupiah(m.total)}</b></div>
-                  <span className="ask">Bayar {m.payment} di kasir saat pesananmu siap. Terima kasih!</span>
-                </div>
-              );
-            return null;
-          })}
+          {msgs.map((message) => (
+            <div key={message.id} className={`msg ${message.kind}`}>{message.text}</div>
+          ))}
           {typing && <div className="msg bot" aria-label="Mengetik"><span className="typing"><i /><i /><i /></span></div>}
           <div ref={endRef} />
         </div>
 
-        <div className="chat-quick">
-          <button className="chip" onClick={() => send('menu')}>Lihat menu</button>
-          <button className="chip" onClick={() => send('kopi susu jawa 2 sama yakult 1')}>Contoh pesanan</button>
-          <button className="chip" onClick={() => send('pizza 3')}>Contoh tidak paham</button>
+        <div className="chat-quick" aria-label="Pertanyaan cepat">
+          {QUICK_QUESTIONS.map((question) => (
+            <button key={question} className="chip" onClick={() => send(question)}>{question}</button>
+          ))}
         </div>
-        <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-          <input className="input" placeholder="Tulis pesananmu..." value={input} onChange={(e) => setInput(e.target.value)} aria-label="Tulis pesananmu" />
-          <button className="btn btn-primary">Kirim</button>
+        <form className="chat-input" onSubmit={(event) => { event.preventDefault(); send(input); }}>
+          <input
+            className="input"
+            placeholder="Tanyakan kondisi bisnis..."
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            aria-label="Tanyakan kondisi bisnis"
+          />
+          <button className="btn btn-primary" disabled={typing}>Kirim</button>
         </form>
       </div>
     </div>

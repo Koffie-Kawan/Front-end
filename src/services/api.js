@@ -66,6 +66,10 @@ export async function login(username, password) {
 
 /* ---------------- Menu ---------------- */
 export async function saveMenu({ id, nama, harga, kategori, foto }) {
+  nama = String(nama || '').trim();
+  const price = Number(harga);
+  if (!nama) throw new Error('Nama menu wajib diisi.');
+  if (!Number.isFinite(price) || price <= 0) throw new Error('Harga harus berupa angka lebih dari 0.');
   const payload = { nama, harga: Number(harga), kategori };
   if (foto !== undefined) payload.foto = foto;
 
@@ -157,22 +161,42 @@ export async function createUnrecognizedChatOrder(rawText) {
 /* ---------------- Stok & Bahan ---------------- */
 export async function stockIn({ bahanId, qty, note = '' }) {
   if (!bahanId) throw new Error('Pilih bahan dulu.');
+  const amount = Number(qty);
+  if (!(amount > 0) || !Number.isFinite(amount)) throw new Error('Jumlah harus lebih dari 0.');
   await request(`/bahan/${bahanId}/in`, {
     method: 'POST',
-    body: { qty: Number(qty), note },
+    body: { qty: amount, note },
   });
   await syncFromBackend();
 }
 
-export async function createBahanWithStock({ nama, kategori, satuan, qty, min = 0, expired = '', note = '' }) {
+export async function createBahanWithStock({
+  nama,
+  kategori,
+  satuan,
+  satuanResep = '',
+  isiPerSatuan = '',
+  hargaBeli = '',
+  qty,
+  min = 0,
+  expired = '',
+  note = '',
+}) {
+  const amount = Number(String(qty).replace(',', '.'));
+  const minimum = Number(String(min).replace(',', '.'));
+  if (!(amount > 0) || !Number.isFinite(amount)) throw new Error('Jumlah harus lebih dari 0.');
+  if (!Number.isFinite(minimum) || minimum < 0) throw new Error('Batas minimum tidak valid.');
   await request('/bahan', {
     method: 'POST',
     body: {
       nama,
       kategori,
       satuan,
-      qty: Number(qty),
-      min: Number(min),
+      satuanResep,
+      isiPerSatuan: isiPerSatuan === '' ? null : Number(String(isiPerSatuan).replace(',', '.')),
+      hargaBeli: hargaBeli === '' ? null : Number(String(hargaBeli).replace(',', '.')),
+      qty: amount,
+      min: minimum,
       expired: String(expired || ''),
       note,
     },
